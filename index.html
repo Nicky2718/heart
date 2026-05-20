@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Heart Animation</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      font-family: 'Dancing Script', cursive;
+    }
+
+    #scene {
+      position: relative;
+      width: 420px;
+      height: 400px;
+    }
+
+    .word {
+      position: absolute;
+      color: #ff6fa3;
+      font-size: 13px;
+      font-family: 'Dancing Script', cursive;
+      white-space: nowrap;
+      opacity: 0;
+      left: 210px;
+      top: 195px;
+      transform: translate(-50%, -50%);
+      text-shadow:
+        0 0 6px #ff6fa3,
+        0 0 14px #ff4488,
+        0 0 28px #cc2266;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition: opacity 1s ease;
+    }
+
+    /* Central glow */
+    #scene::before {
+      content: '';
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 260px; height: 240px;
+      background: radial-gradient(ellipse at center, rgba(255,80,140,0.18) 0%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+      animation: pulse 3s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; transform: translate(-50%, -50%) scale(1); }
+      50%       { opacity: 1;   transform: translate(-50%, -50%) scale(1.08); }
+    }
+
+    .particle {
+      position: fixed;
+      border-radius: 50%;
+      opacity: 0;
+      animation: float linear infinite;
+      pointer-events: none;
+    }
+
+    @keyframes float {
+      0%   { transform: translateY(100vh) scale(0); opacity: 0; }
+      10%  { opacity: 0.8; }
+      90%  { opacity: 0.4; }
+      100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+<div id="scene"></div>
+<script>
+  const CX = 210, CY = 195;
+
+  // Heart parametric: returns {x, y} relative to scene center
+  function heartXY(t) {
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+    return { x: CX + x * 11, y: CY + y * 11 };
+  }
+
+  // Pre-sample the heart at many points so we can do arc-length parameterization
+  const SAMPLES = 2000;
+  const samples = [];
+  for (let i = 0; i <= SAMPLES; i++) {
+    const t = (i / SAMPLES) * Math.PI * 2;
+    samples.push(heartXY(t));
+  }
+
+  // Build cumulative arc-length table
+  const arcLen = [0];
+  for (let i = 1; i <= SAMPLES; i++) {
+    const dx = samples[i].x - samples[i-1].x;
+    const dy = samples[i].y - samples[i-1].y;
+    arcLen.push(arcLen[i-1] + Math.sqrt(dx*dx + dy*dy));
+  }
+  const totalLen = arcLen[SAMPLES];
+
+  // Given a fraction 0..1 along arc length, return the point
+  function pointAtFraction(frac) {
+    frac = ((frac % 1) + 1) % 1;
+    const target = frac * totalLen;
+    // Binary search
+    let lo = 0, hi = SAMPLES;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (arcLen[mid] < target) lo = mid; else hi = mid;
+    }
+    const t = (target - arcLen[lo]) / (arcLen[hi] - arcLen[lo]);
+    return {
+      x: samples[lo].x + t * (samples[hi].x - samples[lo].x),
+      y: samples[lo].y + t * (samples[hi].y - samples[lo].y),
+    };
+  }
+
+  // ── Create word elements ──────────────────────────────────────────────
+  const scene = document.getElementById('scene');
+  const TOTAL = 60;
+  const wordEls = [];
+
+  for (let i = 0; i < TOTAL; i++) {
+    const el = document.createElement('div');
+    el.className = 'word';
+    el.textContent = 'I love you';
+
+    const scale = 0.8 + Math.random() * 0.4;
+    el.style.fontSize = (scale * 13) + 'px';
+
+    const hue  = 325 + Math.random() * 35;
+    const lite = 65 + Math.random() * 15;
+    el.style.color = `hsl(${hue}, 100%, ${lite}%)`;
+    el.style.textShadow = `0 0 5px hsl(${hue},100%,${lite}%), 0 0 14px hsl(${hue},100%,50%), 0 0 28px hsl(${hue},100%,40%)`;
+
+    scene.appendChild(el);
+    wordEls.push({ el, baseOffset: i / TOTAL, scale });
+  }
+
+  // ── Fade in ───────────────────────────────────────────────────────────
+  let started = false;
+  wordEls.forEach(({ el }, i) => {
+    setTimeout(() => {
+      el.style.opacity = '1';
+      if (i === TOTAL - 1) started = true;
+    }, i * 30);
+  });
+
+  // ── Animation loop ────────────────────────────────────────────────────
+  // Speed: full revolution in ~12 seconds
+  const SPEED = 1 / 12;
+  let lastTime = null;
+  let angle = 0; // fraction 0..1 representing how far we've rotated
+
+  function animate(ts) {
+    if (!started) { requestAnimationFrame(animate); return; }
+    if (lastTime === null) lastTime = ts;
+    const dt = (ts - lastTime) / 1000;
+    lastTime = ts;
+
+    angle = (angle + SPEED * dt) % 1;
+
+    wordEls.forEach(({ el, baseOffset, scale }) => {
+      const frac = (baseOffset + angle) % 1;
+      const pt = pointAtFraction(frac);
+      el.style.transform = `translate(${pt.x - CX - el.offsetWidth/2}px, ${pt.y - CY - el.offsetHeight/2}px)`;
+    });
+
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+
+  // ── Particles ─────────────────────────────────────────────────────────
+  for (let i = 0; i < 20; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.left = Math.random() * 100 + 'vw';
+    p.style.animationDuration = (7 + Math.random() * 10) + 's';
+    p.style.animationDelay    = (Math.random() * 12) + 's';
+    const size = 2 + Math.random() * 3;
+    p.style.width = p.style.height = size + 'px';
+    const h = 320 + Math.random() * 40;
+    p.style.background = `hsl(${h},100%,70%)`;
+    p.style.boxShadow  = `0 0 6px hsl(${h},100%,70%)`;
+    document.body.appendChild(p);
+  }
+</script>
+</body>
+</html>
